@@ -1,0 +1,212 @@
+/**
+ * Chat tab: searchable list of conversations with creators.
+ */
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  BadgeCheck,
+  MessageCircle,
+  MessageSquareDashed,
+  ShieldCheck,
+} from 'lucide-react-native';
+import { Avatar, EmptyState, Screen, SearchField } from '@/components/ui';
+import { useApp } from '@/context/AppContext';
+import { colors, font, radius } from '@/constants/theme';
+import { Thread } from '@/constants/types';
+
+export default function ChatListScreen() {
+  const router = useRouter();
+  const { threads, ensureThread, influencers: INFLUENCERS } = useApp();
+  const [search, setSearch] = useState('');
+
+  const onlineCreators = INFLUENCERS.filter((creator) => creator.online).slice(0, 6);
+  const sortedThreads = useMemo(
+    () =>
+      [...threads].sort((a, b) => {
+        const aTime = a.messages[a.messages.length - 1]?.createdAt ?? '';
+        const bTime = b.messages[b.messages.length - 1]?.createdAt ?? '';
+        return bTime.localeCompare(aTime);
+      }),
+    [threads],
+  );
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return sortedThreads;
+    return sortedThreads.filter((thread) => {
+      const creator = INFLUENCERS.find((item) => item.id === thread.influencerId);
+      const last = thread.messages[thread.messages.length - 1];
+      return (
+        creator?.name.toLowerCase().includes(query) ||
+        creator?.handle.toLowerCase().includes(query) ||
+        last?.text.toLowerCase().includes(query)
+      );
+    });
+  }, [search, sortedThreads, INFLUENCERS]);
+
+  const openThread = (thread: Thread) => {
+    router.push({ pathname: '/chat/[id]', params: { id: thread.id } });
+  };
+
+  const openCreator = async (creatorId: string) => {
+    const threadId = await ensureThread(creatorId);
+    router.push({ pathname: '/chat/[id]', params: { id: threadId } });
+  };
+
+  const unreadTotal = threads.reduce((sum, thread) => sum + thread.unread, 0);
+
+  return (
+    <Screen contentStyle={{ paddingBottom: 28 }}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.eyebrow}>STAY CONNECTED</Text>
+          <Text style={styles.title}>Messages</Text>
+        </View>
+        <View style={styles.headerBadge}>
+          <MessageCircle size={16} color={colors.primary} />
+          {unreadTotal > 0 ? <Text style={styles.headerBadgeText}>{unreadTotal}</Text> : null}
+        </View>
+      </View>
+      <Text style={styles.subtitle}>Chat with creators, align on ideas and make every shoot count.</Text>
+
+      <SearchField value={search} onChangeText={setSearch} placeholder="Search creators or messages..." />
+
+      <Text style={styles.sectionLabel}>ONLINE NOW</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.onlineRow}>
+        {onlineCreators.map((creator) => {
+          const thread = threads.find((item) => item.influencerId === creator.id);
+          return (
+            <Pressable key={creator.id} onPress={() => openCreator(creator.id)} style={styles.onlineItem}>
+              <View>
+                <Avatar source={creator.image} size={52} online={creator.online} />
+                {thread && thread.unread > 0 ? (
+                  <View style={styles.onlineUnread}><Text style={styles.onlineUnreadText}>{thread.unread}</Text></View>
+                ) : null}
+              </View>
+              <Text style={styles.onlineName} numberOfLines={1}>{creator.name.split(' ')[0]}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <View style={styles.listHeader}>
+        <Text style={styles.listTitle}>All conversations</Text>
+        <View style={styles.secureRow}>
+          <ShieldCheck size={11} color={colors.success} />
+          <Text style={styles.secureText}>Private & secure</Text>
+        </View>
+      </View>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<MessageSquareDashed size={27} color={colors.primary} />}
+          title={search ? 'No conversations found' : 'Start a conversation'}
+          message={
+            search
+              ? 'Try a creator name or a word from a previous message.'
+              : 'Message a creator to discuss your shoot, content ideas and timelines.'
+          }
+          actionLabel="Find creators"
+          onAction={() => router.push('/explore')}
+        />
+      ) : (
+        <View style={styles.list}>
+          {filtered.map((thread) => {
+            const creator = INFLUENCERS.find((item) => item.id === thread.influencerId);
+            if (!creator) return null;
+            const last = thread.messages[thread.messages.length - 1];
+            return (
+              <Pressable
+                key={thread.id}
+                onPress={() => openThread(thread)}
+                style={({ pressed }) => [styles.thread, thread.unread > 0 && styles.threadUnread, pressed && { opacity: 0.82 }]}
+              >
+                <Avatar source={creator.image} size={51} online={thread.online} />
+                <View style={{ flex: 1 }}>
+                  <View style={styles.threadTop}>
+                    <View style={styles.threadNameRow}>
+                      <Text style={styles.threadName}>{creator.name}</Text>
+                      {creator.verified ? <BadgeCheck size={13} color={colors.primary} fill={colors.primarySoft} /> : null}
+                    </View>
+                    <Text style={styles.threadTime}>{last?.timeLabel ?? ''}</Text>
+                  </View>
+                  <View style={styles.threadBottom}>
+                    <Text
+                      style={[styles.threadMessage, thread.unread > 0 && styles.threadMessageUnread]}
+                      numberOfLines={1}
+                    >
+                      {last?.sender === 'me' ? 'You: ' : ''}{last?.text ?? 'Start a conversation'}
+                    </Text>
+                    {thread.unread > 0 ? (
+                      <View style={styles.unreadBadge}><Text style={styles.unreadText}>{thread.unread}</Text></View>
+                    ) : null}
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      <View style={styles.tip}>
+        <View style={styles.tipIcon}><MessageCircle size={14} color={colors.primary} /></View>
+        <Text style={styles.tipText}>Tip: share your product list and preferred shoot date before the visit.</Text>
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingTop: 14 },
+  eyebrow: { fontFamily: font.bold, fontSize: 8.5, color: colors.primary, letterSpacing: 1.4, marginBottom: 3 },
+  title: { fontFamily: font.extraBold, fontSize: 29, color: colors.ink, letterSpacing: -1 },
+  headerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: radius.full,
+  },
+  headerBadgeText: { fontFamily: font.bold, fontSize: 10, color: colors.primary },
+  subtitle: { fontFamily: font.regular, fontSize: 12, color: colors.muted, lineHeight: 18, marginTop: 8, marginBottom: 17 },
+  sectionLabel: { fontFamily: font.bold, fontSize: 8.5, color: colors.muted, letterSpacing: 1.1, marginTop: 22, marginBottom: 10 },
+  onlineRow: { gap: 14, paddingRight: 10 },
+  onlineItem: { alignItems: 'center', width: 56 },
+  onlineUnread: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.danger,
+    borderWidth: 2,
+    borderColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  onlineUnreadText: { fontFamily: font.bold, fontSize: 7, color: colors.white },
+  onlineName: { fontFamily: font.medium, fontSize: 9, color: colors.inkSoft, marginTop: 6, textAlign: 'center' },
+  listHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25, marginBottom: 9 },
+  listTitle: { fontFamily: font.bold, fontSize: 15, color: colors.ink, letterSpacing: -0.2 },
+  secureRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  secureText: { fontFamily: font.medium, fontSize: 8.5, color: colors.muted },
+  list: { gap: 4 },
+  thread: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11, borderRadius: radius.md },
+  threadUnread: { backgroundColor: colors.primarySoft },
+  threadTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  threadNameRow: { flexDirection: 'row', alignItems: 'center', gap: 3, flex: 1 },
+  threadName: { fontFamily: font.bold, fontSize: 12.5, color: colors.ink },
+  threadTime: { fontFamily: font.medium, fontSize: 8.5, color: colors.mutedLight },
+  threadBottom: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
+  threadMessage: { flex: 1, fontFamily: font.regular, fontSize: 10, color: colors.muted },
+  threadMessageUnread: { fontFamily: font.semibold, color: colors.inkSoft },
+  unreadBadge: { minWidth: 17, height: 17, borderRadius: 9, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  unreadText: { fontFamily: font.bold, fontSize: 7.5, color: colors.white },
+  tip: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 21, padding: 11, borderRadius: radius.md, backgroundColor: colors.surface },
+  tipIcon: { width: 28, height: 28, borderRadius: 8, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  tipText: { flex: 1, fontFamily: font.medium, fontSize: 9.5, lineHeight: 14, color: colors.muted },
+});

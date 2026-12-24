@@ -1,0 +1,127 @@
+/**
+ * Chats tab: searchable list of conversations with unread badges.
+ */
+import React, { useCallback, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { MessageCircle, Search } from 'lucide-react-native';
+import {
+  AppHeader,
+  AppText,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Page,
+  SearchInput,
+} from '@/components/ui';
+import { ThreadRow } from '@/components/cards';
+import { colors, font, radius } from '@/constants/theme';
+import { useFocusQuery } from '@/hooks/useFocusQuery';
+import { api } from '@/services/api';
+import type { CreatorThread } from '@/constants/types';
+
+export default function ChatsScreen() {
+  const router = useRouter();
+  const [search, setSearch] = useState('');
+  const loadThreads = useCallback(
+    () => api.get<CreatorThread[]>('/creator/threads').then((response) => response.data),
+    [],
+  );
+  const query = useFocusQuery<CreatorThread[]>(loadThreads);
+
+  const threads = useMemo(() => {
+    const list = query.data || [];
+    const term = search.trim().toLowerCase();
+    if (!term) return list;
+    return list.filter(
+      (thread) =>
+        thread.business.name.toLowerCase().includes(term) ||
+        thread.lastMessage.toLowerCase().includes(term),
+    );
+  }, [query.data, search]);
+
+  const unread = (query.data || []).reduce((total, thread) => total + thread.unread, 0);
+
+  return (
+    <Page
+      header={<AppHeader title="Chats" subtitle="Talk directly with businesses" />}
+      refreshing={query.refreshing}
+      onRefresh={query.refetch}
+    >
+      <View style={styles.banner}>
+        <View style={styles.bannerIcon}>
+          <MessageCircle size={17} color={colors.primaryDark} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <AppText variant="label" style={{ fontFamily: font.bold }}>
+            {unread ? `${unread} unread message${unread === 1 ? '' : 's'}` : 'You are all caught up'}
+          </AppText>
+          <AppText variant="tiny" style={{ marginTop: 2 }}>
+            Reply fast to keep brands coming back.
+          </AppText>
+        </View>
+      </View>
+
+      <View style={{ marginTop: 14 }}>
+        <SearchInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search conversations"
+        />
+      </View>
+
+      {query.loading && !query.data ? (
+        <LoadingState label="Loading conversations…" />
+      ) : query.error && !query.data ? (
+        <ErrorState message={query.error} onRetry={query.reload} />
+      ) : threads.length === 0 ? (
+        <EmptyState
+          icon={<Search size={24} color={colors.primaryDark} />}
+          title={search ? 'No conversations found' : 'No messages yet'}
+          message={
+            search
+              ? 'Try a different business name or keyword.'
+              : 'When a business messages you about a shoot, the conversation will show up here.'
+          }
+        />
+      ) : (
+        <View style={{ marginTop: 14 }}>
+          {threads.map((thread) => (
+            <ThreadRow
+              key={thread.id}
+              thread={thread}
+              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: thread.id } })}
+            />
+          ))}
+        </View>
+      )}
+
+      <View style={styles.footerNote}>
+        <AppText variant="tiny" style={{ textAlign: 'center', lineHeight: 16 }}>
+          Messages are encrypted in transit. Never share passwords or OTPs with anyone.
+        </AppText>
+      </View>
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: colors.surfaceWarm,
+    borderRadius: radius.lg,
+    padding: 14,
+    marginTop: 6,
+  },
+  bannerIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footerNote: { marginTop: 22, paddingHorizontal: 20 },
+});

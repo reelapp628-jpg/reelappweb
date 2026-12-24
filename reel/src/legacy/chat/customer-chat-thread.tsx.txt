@@ -1,0 +1,414 @@
+/**
+ * Chat conversation screen with a creator.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  BadgeCheck,
+  BriefcaseBusiness,
+  CalendarDays,
+  ChevronLeft,
+  MapPin,
+  Plus,
+  SendHorizontal,
+  Smile,
+  Sparkles,
+  UserRound,
+} from 'lucide-react-native';
+import { Avatar, BottomSheet } from '@/components/ui';
+import { useApp } from '@/context/AppContext';
+import { colors, font, radius } from '@/constants/theme';
+import { formatDateLong } from '@/utils/format';
+import { Message } from '@/constants/types';
+
+const MESSAGE_MAX = 2000;
+const QUICK_REPLIES = [
+  'What should I prepare for the shoot?',
+  'Can we discuss the content idea?',
+  'What time will you arrive?',
+];
+
+export default function ChatScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { threads, sendMessage, markThreadRead, user, bookings, influencers: INFLUENCERS, promotions: PROMOTIONS, showToast } = useApp();
+  const [input, setInput] = useState('');
+  const [attachVisible, setAttachVisible] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const thread = threads.find((item) => item.id === id);
+  const threadId = thread?.id;
+  const messageCount = thread?.messages.length;
+  const influencer = INFLUENCERS.find((item) => item.id === thread?.influencerId);
+  const latestBooking = useMemo(
+    () => bookings.find((booking) => booking.influencerId === thread?.influencerId),
+    [bookings, thread?.influencerId],
+  );
+
+  useEffect(() => {
+    if (threadId) markThreadRead(threadId);
+  }, [markThreadRead, threadId, messageCount]);
+
+  if (!thread || !influencer) {
+    return (
+      <View style={styles.missing}>
+        <Text style={styles.missingTitle}>Conversation not found</Text>
+        <Pressable onPress={() => router.replace('/chat')} style={styles.missingButton}>
+          <Text style={styles.missingButtonText}>Go to Messages</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const send = async (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    if (clean.length > MESSAGE_MAX) {
+      showToast(`Messages can be up to ${MESSAGE_MAX} characters`);
+      return;
+    }
+    try { await sendMessage(thread.id, clean); }
+    catch (error) { showToast(error instanceof Error ? error.message : 'Unable to send message'); return; }
+    setInput('');
+  };
+
+  const sendAttachment = (type: 'booking' | 'address' | 'brief') => {
+    setAttachVisible(false);
+    if (type === 'booking' && latestBooking) {
+      const promotion = PROMOTIONS.find((item) => item.id === latestBooking.promotionId);
+      send(
+        `Sharing my booking details: ${promotion?.name} on ${formatDateLong(latestBooking.date)} at ${latestBooking.time}. Looking forward!`,
+      );
+      return;
+    }
+    if (type === 'address') {
+      send(`Our business is ${user.businessName}, ${user.city}. I’ll share the exact shop address before the shoot.`);
+      return;
+    }
+    if (type === 'booking') {
+      send('I’m planning a new campaign and would love to discuss a reel promotion for my business.');
+      return;
+    }
+    send('Here’s a quick brief: I’d love to feature our new collection, the store ambience and a short styling transition.');
+  };
+
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/home'));
+  const openProfile = () =>
+    router.push({ pathname: '/influencer/[id]', params: { id: influencer.id } });
+
+  return (
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      <SafeAreaView edges={['top']} style={styles.safeHeader}>
+        <View style={styles.header}>
+          <Pressable onPress={goBack} style={styles.headerBack} hitSlop={8}>
+            <ChevronLeft size={22} color={colors.ink} />
+          </Pressable>
+          <Pressable onPress={openProfile} style={styles.headerCreator}>
+            <Avatar source={influencer.image} size={39} online={thread.online} />
+            <View style={{ flex: 1 }}>
+              <View style={styles.nameRow}>
+                <Text style={styles.headerName}>{influencer.name}</Text>
+                {influencer.verified ? <BadgeCheck size={13} color={colors.primary} fill={colors.primarySoft} /> : null}
+              </View>
+              <View style={styles.statusRow}>
+                <View style={[styles.statusDot, { backgroundColor: thread.online ? colors.success : colors.mutedLight }]} />
+                <Text style={styles.headerStatus}>
+                  {thread.online ? 'Online now' : `Usually replies in ${influencer.responseTime.toLowerCase()}`}
+                </Text>
+              </View>
+            </View>
+          </Pressable>
+          <Pressable onPress={openProfile} style={styles.headerProfileButton}>
+            <UserRound size={18} color={colors.primary} />
+          </Pressable>
+        </View>
+      </SafeAreaView>
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={0}
+      >
+        <ScrollView
+          ref={scrollRef}
+          style={styles.messagesScroll}
+          contentContainerStyle={styles.messagesContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        >
+          <View style={styles.shootBanner}>
+            <View style={styles.shootIcon}><Sparkles size={14} color={colors.primary} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.shootTitle}>Campaign conversation</Text>
+              <Text style={styles.shootText}>
+                {latestBooking
+                  ? `${PROMOTIONS.find((item) => item.id === latestBooking.promotionId)?.name} · ${formatDateLong(latestBooking.date)}`
+                  : 'Plan your first campaign together'}
+              </Text>
+            </View>
+            {latestBooking ? (
+              <Pressable onPress={() => router.push({ pathname: '/booking/[id]', params: { id: latestBooking.id } })}>
+                <CalendarDays size={17} color={colors.primary} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Text style={styles.dateLabel}>TODAY</Text>
+          {thread.messages.map((message, index) => (
+            <MessageRow
+              key={message.id}
+              message={message}
+              avatar={influencer.image}
+              showAvatar={message.sender === 'them' && (index === thread.messages.length - 1 || thread.messages[index + 1]?.sender !== 'them')}
+            />
+          ))}
+          <View style={{ height: 6 }} />
+        </ScrollView>
+
+        <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {QUICK_REPLIES.map((reply) => (
+              <Pressable key={reply} onPress={() => send(reply)} style={styles.quickChip}>
+                <Text style={styles.quickText}>{reply}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <View style={styles.inputRow}>
+            <Pressable onPress={() => setAttachVisible(true)} style={styles.attachButton}>
+              <Plus size={20} color={colors.primary} />
+            </Pressable>
+            <View style={styles.inputWrap}>
+              <TextInput
+                value={input}
+                onChangeText={setInput}
+                placeholder="Type a message..."
+                placeholderTextColor={colors.mutedLight}
+                style={styles.input}
+                multiline
+                maxLength={MESSAGE_MAX}
+              />
+              <Pressable onPress={() => setInput((value) => `${value}🙂`)} hitSlop={8} style={styles.emojiButton}>
+                <Smile size={19} color={colors.muted} />
+              </Pressable>
+            </View>
+            <Pressable
+              onPress={() => send(input)}
+              disabled={!input.trim()}
+              style={({ pressed }) => [
+                styles.sendButton,
+                !input.trim() && styles.sendButtonDisabled,
+                pressed && input.trim() && { opacity: 0.8 },
+              ]}
+            >
+              <SendHorizontal size={18} color={colors.white} />
+            </Pressable>
+          </View>
+          <Text style={styles.composerHint}>Messages sync with your CreatorBook account.</Text>
+        </View>
+      </KeyboardAvoidingView>
+
+      <BottomSheet
+        visible={attachVisible}
+        onClose={() => setAttachVisible(false)}
+        title="Add to conversation"
+        subtitle="Share useful details in one tap."
+      >
+        <Pressable style={styles.attachOption} onPress={() => sendAttachment('booking')}>
+          <View style={styles.attachOptionIcon}><CalendarDays size={18} color={colors.primary} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.attachTitle}>{latestBooking ? 'Share booking details' : 'Discuss a new campaign'}</Text>
+            <Text style={styles.attachText}>{latestBooking ? 'Send the shoot date, time and format.' : 'Start a conversation about a new shoot.'}</Text>
+          </View>
+        </Pressable>
+        <Pressable style={styles.attachOption} onPress={() => sendAttachment('address')}>
+          <View style={styles.attachOptionIcon}><MapPin size={18} color={colors.primary} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.attachTitle}>Share business location</Text>
+            <Text style={styles.attachText}>{user.businessName}{user.city ? ` · ${user.city}` : ''}</Text>
+          </View>
+        </Pressable>
+        <Pressable style={styles.attachOption} onPress={() => sendAttachment('brief')}>
+          <View style={styles.attachOptionIcon}><BriefcaseBusiness size={18} color={colors.primary} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.attachTitle}>Send a quick content brief</Text>
+            <Text style={styles.attachText}>Share what you’d like featured in the shoot.</Text>
+          </View>
+        </Pressable>
+      </BottomSheet>
+    </View>
+  );
+}
+
+function MessageRow({
+  message,
+  avatar,
+  showAvatar,
+}: {
+  message: Message;
+  avatar: React.ComponentProps<typeof Avatar>['source'];
+  showAvatar: boolean;
+}) {
+  const isMe = message.sender === 'me';
+  return (
+    <View style={[styles.messageRow, isMe ? styles.messageRowMe : styles.messageRowThem]}>
+      {!isMe ? (
+        showAvatar ? <Avatar source={avatar} size={26} /> : <View style={{ width: 26 }} />
+      ) : null}
+      <View style={[styles.messageColumn, isMe ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
+        <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
+          <Text style={[styles.messageText, isMe && { color: colors.white }]}>{message.text}</Text>
+        </View>
+        <Text style={styles.messageTime}>{message.timeLabel}</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F5F9FF' },
+  flex: { flex: 1 },
+  safeHeader: { backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.lineSoft },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  headerBack: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  headerCreator: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  headerName: { fontFamily: font.bold, fontSize: 13.5, color: colors.ink },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  statusDot: { width: 5, height: 5, borderRadius: 3 },
+  headerStatus: { fontFamily: font.medium, fontSize: 8.5, color: colors.muted },
+  headerProfileButton: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  messagesScroll: { flex: 1 },
+  messagesContent: { paddingHorizontal: 15, paddingTop: 14, paddingBottom: 8 },
+  shootBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.lineSoft,
+    padding: 10,
+    marginBottom: 17,
+  },
+  shootIcon: { width: 30, height: 30, borderRadius: 9, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  shootTitle: { fontFamily: font.semibold, fontSize: 9.5, color: colors.ink },
+  shootText: { fontFamily: font.regular, fontSize: 8.5, color: colors.muted, marginTop: 2 },
+  dateLabel: { fontFamily: font.bold, fontSize: 8, color: colors.mutedLight, letterSpacing: 1, textAlign: 'center', marginBottom: 15 },
+  messageRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginBottom: 10 },
+  messageRowMe: { justifyContent: 'flex-end' },
+  messageRowThem: { justifyContent: 'flex-start' },
+  messageColumn: { maxWidth: '79%' },
+  bubble: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 16 },
+  bubbleThem: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.lineSoft, borderBottomLeftRadius: 4 },
+  bubbleMe: { backgroundColor: colors.primary, borderBottomRightRadius: 4 },
+  messageText: { fontFamily: font.regular, fontSize: 11.5, lineHeight: 17, color: colors.ink },
+  messageTime: { fontFamily: font.medium, fontSize: 7.5, color: colors.mutedLight, marginTop: 3, paddingHorizontal: 2 },
+  typingRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginBottom: 8 },
+  typingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.white,
+    borderRadius: 14,
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: colors.lineSoft,
+  },
+  typingDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.primary },
+  typingText: { fontFamily: font.medium, fontSize: 8.5, color: colors.muted, marginLeft: 3 },
+  composer: {
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.lineSoft,
+    paddingTop: 8,
+    paddingHorizontal: 12,
+  },
+  quickRow: { gap: 6, paddingRight: 10, paddingBottom: 8 },
+  quickChip: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  quickText: { fontFamily: font.medium, fontSize: 8.5, color: colors.inkSoft },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 7 },
+  attachButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 1,
+  },
+  inputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    borderRadius: 21,
+    paddingLeft: 13,
+    paddingRight: 8,
+    minHeight: 42,
+    maxHeight: 100,
+  },
+  input: {
+    flex: 1,
+    fontFamily: font.regular,
+    fontSize: 12,
+    color: colors.ink,
+    paddingVertical: 10,
+    maxHeight: 86,
+  },
+  emojiButton: { padding: 5, marginBottom: 3 },
+  sendButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendButtonDisabled: { backgroundColor: colors.line },
+  composerHint: { fontFamily: font.regular, fontSize: 7, color: colors.mutedLight, textAlign: 'center', marginTop: 6 },
+  attachOption: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 12 },
+  attachOptionIcon: { width: 38, height: 38, borderRadius: 11, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  attachTitle: { fontFamily: font.semibold, fontSize: 12, color: colors.ink },
+  attachText: { fontFamily: font.regular, fontSize: 9.5, color: colors.muted, marginTop: 2 },
+  missing: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  missingTitle: { fontFamily: font.bold, fontSize: 17, color: colors.ink },
+  missingButton: { marginTop: 16, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: colors.primary, borderRadius: 10 },
+  missingButtonText: { fontFamily: font.bold, fontSize: 11, color: colors.white },
+});
