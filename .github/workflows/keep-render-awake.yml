@@ -1,0 +1,25 @@
+name: Keep Render API awake
+
+on:
+  schedule:
+    # Run every 10 minutes, offset from the top of the hour.
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Render health endpoint
+        run: |
+          curl --fail --silent --show-error \
+            --retry 2 \
+            --retry-delay 10 \
+            --retry-connrefused \
+            --connect-timeout 20 \
+            --max-time 75 \
+            "https://reelappweb.onrender.com/health"
